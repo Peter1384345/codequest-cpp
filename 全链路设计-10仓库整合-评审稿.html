@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10 仓库全链路设计（评审稿）</title>
+<style>
+:root{--ink:#16181d;--muted:#5b6472;--line:#e3e7ee;--bg:#fbfcfe;--accent:#1a6ee0;--code:#f1f4f9}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.75 -apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+main{max-width:1080px;margin:0 auto;padding:48px 28px 96px}
+h1{font-size:30px;line-height:1.35;margin:0 0 10px;letter-spacing:.2px}
+h2{font-size:22px;margin:52px 0 14px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:32px 0 10px}
+h4{font-size:15.5px;margin:24px 0 8px}
+p{margin:12px 0}
+ul,ol{margin:10px 0 10px 22px;padding:0}
+li{margin:5px 0}
+code{background:var(--code);padding:1.5px 5px;border-radius:4px;font:13px/1.5 ui-monospace,Consolas,monospace;color:#b4325a}
+pre.code{background:#0f1420;color:#dbe4f0;padding:16px 18px;border-radius:10px;overflow:auto;font:12.5px/1.65 ui-monospace,Consolas,monospace}
+pre.code code{background:none;color:inherit;padding:0;font-size:12.5px}
+table{border-collapse:collapse;width:100%;margin:16px 0;font-size:13.5px;background:#fff}
+th,td{border:1px solid var(--line);padding:8px 10px;vertical-align:top}
+th{background:#f4f7fb;font-weight:600}
+tbody tr:nth-child(even){background:#fafbfd}
+blockquote{margin:16px 0;padding:10px 16px;border-left:3px solid var(--accent);background:#f2f7ff;color:var(--muted)}
+hr{border:none;border-top:1px solid var(--line);margin:40px 0}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+strong{font-weight:650}
+</style>
+</head>
+<body><main>
+<h1 id="10-仓库全链路设计-评审稿">10 仓库全链路设计（评审稿）</h1>
+<blockquote>范围：codequest-cpp、cpp-daily、cpp-oi-roadmap、csp-s-2026-pro、csp-s-2026-review、csp-s-2026-round2-v5、csp-s-first-round、csp-s-preparation、csp-s-second-round、noi-2027-plan 方法：逐仓库读取目录树、入口页、数据层、判题器与校验脚本；<code>noi-2027-plan/files/</code> 按清单（<code>assets/data/files/manifest.js</code>）加抽样（目录分布、扩展名分布、单目录体积）理解，未逐文件精读。 所有数字均为本次实测，路径均可在仓库中直接核对。体积含 <code>.git</code>，文件数不含 <code>.git</code>。 评审关注点放在第 3 章（单一事实源）、第 12 章（去重清单）、第 13 章（迁移路线）——这三章是决策项，其余是事实与规范。</blockquote>
+<p><strong>目录</strong></p>
+<ul><li>0 一句话结论 · 1 事实基线（规模/结构/7 处文档与数据不一致） · 2 全链路总览</li><li>3 单一事实源与仓库边界 · 4 数据模型与标识规范 · 5 内容生产链路</li><li>6 知识与题库组织 · 7 站点呈现与路由/组件规范 · 8 在线评测链路</li><li>9 构建与发布 · 10 验收标准 · 11 归档与资料治理</li><li><strong>12 重复实现合并去重（D1–D10）</strong> · <strong>13 迁移路线（P0–P5）</strong> · 14 风险与取舍 · 15 附录</li></ul>
+<hr>
+<h2 id="0-一句话结论">0. 一句话结论</h2>
+<p>这 10 个仓库已经是<strong>一条完整链路的五个断面</strong>，只是断面之间靠"人工复制 + README 口头声明"连接。本次设计不新建平台，而是把链路显式化：</p>
+<ul><li><strong>内容在 cpp-daily 生产</strong>（代码 + 讲义成对，WorkBuddy 自动日更）；</li><li><strong>知识在 noi-2027-plan 与 csp-s-2026-round2-v5 两级沉淀</strong>（198 条大纲字典 / 90 条第二轮可命题子集 + 90 张知识卡）；</li><li><strong>题库在 csp-s-2026-round2-v5 成型并被真实判题</strong>（75 题 × 5 测试点，Wandbox 双通道）；</li><li><strong>呈现由 5 个在线站分别承载</strong>（路线图、第一轮、第二轮、一年计划、课程）；</li><li><strong>发布靠 GitHub Pages 零构建直出</strong>，验证靠 <code>tools/*.js</code> 五个脚本 + 一个线上比对脚本；</li><li><strong>归档靠 4 处物理隔离</strong>（5 个冻结仓库、<code>docs/legacy/</code>、<code>legacy/</code>、<code>papers/</code>），资料库只增不改。</li></ul>
+<p>真正的缺口只有三个：<strong>考纲坐标系四套并存且无映射</strong>、<strong>判题器两套实现靠手抄同步</strong>、<strong>同一份内容存在多处结构性重复</strong>（可直接回收约 18 MB，另有 27.5 MB 的整站副本与 692 KB 的 legacy 存档）。第 12、13 章给出可执行的收敛方案。</p>
+<hr>
+<h2 id="1-事实基线-10-个仓库到底是什么">1. 事实基线：10 个仓库到底是什么</h2>
+<h3 id="1-1-规模与状态">1.1 规模与状态</h3>
+<table><thead><tr><th style="text-align:left">仓库</th><th style="text-align:right">文件数</th><th style="text-align:right">体积(含 .git)</th><th style="text-align:left">实际角色</th><th style="text-align:left">状态</th></tr></thead><tbody><tr><td style="text-align:left"><code>cpp-oi-roadmap</code></td><td style="text-align:right">239</td><td style="text-align:right">37 MB</td><td style="text-align:left">路线图主站（单页锚点）+ <code>codequest/</code> 课程副本</td><td style="text-align:left">活跃主线</td></tr><tr><td style="text-align:left"><code>cpp-daily</code></td><td style="text-align:right">41</td><td style="text-align:right">1.3 MB</td><td style="text-align:left">每日"代码 + 讲义"成对内容源（19 期）</td><td style="text-align:left">活跃（自动日更）</td></tr><tr><td style="text-align:left"><code>csp-s-2026-round2-v5</code></td><td style="text-align:right">73</td><td style="text-align:right">2.5 MB</td><td style="text-align:left">第二轮题库 / 判题 / 可视化 / 星图 主线</td><td style="text-align:left">活跃主线</td></tr><tr><td style="text-align:left"><code>csp-s-preparation</code></td><td style="text-align:right">43</td><td style="text-align:right">49 MB</td><td style="text-align:left">第一轮 13 页备考站 + 真题 PDF</td><td style="text-align:left">活跃主线</td></tr><tr><td style="text-align:left"><code>noi-2027-plan</code></td><td style="text-align:right">1188</td><td style="text-align:right">1.2 GB</td><td style="text-align:left">56 周计划工作台 + 61 篇知识库 + 1133 件资料实体</td><td style="text-align:left">活跃主线</td></tr><tr><td style="text-align:left"><code>codequest-cpp</code></td><td style="text-align:right">228</td><td style="text-align:right">37 MB</td><td style="text-align:left">CodeQuest 课程站 + 路线图 + <code>old/</code> 旧版</td><td style="text-align:left"><strong>归档</strong>（已并入 cpp-oi-roadmap）</td></tr><tr><td style="text-align:left"><code>csp-s-first-round</code></td><td style="text-align:right">14</td><td style="text-align:right">31 MB</td><td style="text-align:left">第一轮单页站 + <code>papers/</code></td><td style="text-align:left"><strong>归档</strong>（已并入 csp-s-preparation）</td></tr><tr><td style="text-align:left"><code>csp-s-2026-pro</code></td><td style="text-align:right">8</td><td style="text-align:right">616 KB</td><td style="text-align:left">模板速查 SPA（43 个模板条目）</td><td style="text-align:left"><strong>归档</strong>（并入 round2-v5）</td></tr><tr><td style="text-align:left"><code>csp-s-2026-review</code></td><td style="text-align:right">2</td><td style="text-align:right">372 KB</td><td style="text-align:left">单文件考点作战页（<code>index.html</code> 119 KB）</td><td style="text-align:left"><strong>归档</strong>（并入 round2-v5）</td></tr><tr><td style="text-align:left"><code>csp-s-second-round</code></td><td style="text-align:right">25</td><td style="text-align:right">504 KB</td><td style="text-align:left">16 题单文件判题站</td><td style="text-align:left"><strong>归档</strong>（并入 round2-v5）</td></tr></tbody></table>
+<p>五条产品线：</p>
+<pre class="code"><code>L1 路线与课程   cpp-oi-roadmap ──(副本)──&gt; codequest-cpp(归档)
+L2 每日内容     cpp-daily（无站点，纯内容源）
+L3 第一轮       csp-s-preparation(主线) &lt;──(归档)── csp-s-first-round
+L4 第二轮       csp-s-2026-round2-v5(主线) &lt;──(归档)── csp-s-2026-pro / csp-s-2026-review / csp-s-second-round
+L5 一年计划     noi-2027-plan（计划 + 知识库 + 资料库，自成一体）</code></pre>
+<h3 id="1-2-各仓库的实际结构-只列有信息量的部分">1.2 各仓库的实际结构（只列有信息量的部分）</h3>
+<p><strong>cpp-oi-roadmap（37 MB，单页锚点站）</strong></p>
+<pre class="code"><code>index.html                    单页，锚点跳转；末尾按序加载 4 个数据文件 + 2 个脚本
+css/style.css
+js/main.js        (11.7 KB)   事件委托渲染阶段/资源/日历/FAQ/计数动画
+js/particles.js   (5.8 KB)    Canvas 粒子网络
+js/hexstream.js   (754 B)
+data/stages.js    (13.5 KB)   window.STAGES：S0 语言基础 → S1 CSP-J → S2 CSP-S → S3 NOIP
+data/resources.js (4.6 KB)    window.RESOURCES：OJ / 书 / Wiki 三类
+data/calendar.js  (2.5 KB)    年度赛历
+data/faq.js       (4.1 KB)
+codequest/                    与 codequest-cpp 逐字节一致的副本（含字体、echarts、mermaid）
+server.mjs                    零依赖本地静态服务器，默认 8090</code></pre>
+<p>关键特征：<strong>数据文件全部是 <code>window.X = [...]</code> 的普通脚本，不 fetch、不 import</strong>，这一点与 round2-v5、noi 完全一致——这是本团队事实上的"零构建数据层"约定。</p>
+<p><strong>cpp-daily（19 期内容，无站点）</strong></p>
+<pre class="code"><code>0001_fenwick_tree.cpp / .md    …  0019_binary_ternary.cpp / .md
+README.md                      一句话定位 + "由 WorkBuddy 自动化每日更新"
+syllabus.md    (89 行)         分级路线：已完成 0001–0016（数据结构主线）+ 0017 起的排期表</code></pre>
+<p>每篇 <code>.md</code> 是固定七段式：<code>为什么高效 → 原理 → 复杂度对比 → 代码要点 → 常见坑 → 配套练习 → 验证记录</code>；同名 <code>.cpp</code> 是可编译的多实现（如 0008 含 FHQ / 旋转 Treap / 隐式键 / 可持久化四套）。这是全链路里<strong>唯一"讲义与可编译代码强绑定"的内容形态</strong>。</p>
+<p><strong>csp-s-2026-round2-v5（主线核心，73 文件）</strong></p>
+<pre class="code"><code>index.html                     按序装配 3 数据类 + 7 核心 + 2 视图 + app.js，全部带 ?v=16
+js/data/syllabus.js   (118 行) 90 个考点，id 形如 basic.prefix，level 1–3，8 个 cat
+js/data/relations.js  (145 行) 114 条 [前置, 后续, 说明] 依赖边
+js/data/problems-A..J.js       75 题，按批次拆分文件避免写冲突
+js/data/cards-A..C.js          90 张知识卡，键 = 考纲 id
+js/core/trace.js   (386 行)    追踪引擎：T.tokens/T.step/T.answer/T.sig
+js/core/runner.js  (176 行)    Web Worker 隔离运行，超时 terminate，file:// 退化为同步
+js/core/judge.js   (302 行)    Wandbox 主 + Compiler Explorer 备，按测试点给分
+js/core/store.js   (248 行)    localStorage 单一根键 csp-s-v5-store
+js/core/editor.js  (133 行)    透明 textarea + 着色 pre，行号 / 当前行高亮
+js/core/render.js  (304 行)    viz 渲染（array/bars/matrix/graph/tree/string/stack）
+js/core/ui.js      (132 行)
+js/views/problem.js (760 行) / js/views/starmap.js (777 行)
+docs/CONTENT-SCHEMA.md         内容编写契约（题目/卡片/追踪 API 的唯一规范）
+docs/legacy/                   pro / review / second-round 三份只读存档
+docs/strategy/csp-scoring-handbook.html
+tools/                         verify / verify-cpp / verify-render / verify-starmap / check-live / push-to-github.ps1</code></pre>
+<p>实测数据（脚本遍历 <code>window.CSP</code> 得到，非 README 转述）：</p>
+<table><thead><tr><th style="text-align:left">指标</th><th style="text-align:left">实测值</th></tr></thead><tbody><tr><td style="text-align:left">题目</td><td style="text-align:left">75（p01–p75），<strong>每题恰好 5 个测试点</strong>（共 375 点）</td></tr><tr><td style="text-align:left">难度分布</td><td style="text-align:left">入门 1 / 普及- 8 / 普及+ 12 / 提高 22 / 提高+ 20 / 省选- 12</td></tr><tr><td style="text-align:left">考纲考点</td><td style="text-align:left">90（基础算法 13 / 数据结构 16 / 图论 15 / 动态规划 10 / 字符串 8 / 数学 12 / 搜索 6 / 综合技巧 10）</td></tr><tr><td style="text-align:left">被题目引用的考点</td><td style="text-align:left">83（= 有配套练习的考点数，与 README 的"83 个"一致）</td></tr><tr><td style="text-align:left">知识卡</td><td style="text-align:left">90（覆盖率 100%，键即考纲 id）</td></tr><tr><td style="text-align:left">知识卡 <code>related</code> 字段</td><td style="text-align:left"><strong>90 张全为空</strong>（见 D9）</td></tr><tr><td style="text-align:left">依赖边</td><td style="text-align:left">114</td></tr></tbody></table>
+<p><strong>csp-s-preparation（第一轮主线，49 MB）</strong></p>
+<pre class="code"><code>docs/                         13 个页面，标准多页静态站
+  index.html / plan.html / method.html / route.html / rounds.html
+  freq.html（75 道选择题逐题频次，T0/T1/T2）
+  choice.html / read.html / complete.html（三大题型拆解）
+  quiz.html（30 道真题单选，2024/2025，T0 12 / T1 11 / T2 7）
+  papers.html / sites.html / battle.html
+docs/papers/                  10 个文件（9 份 PDF + 2025 社区整理版 md）
+papers/                       10 个文件，与 docs/papers/ 同 md5（未被站点引用，见 D2）
+CSP-S第一轮备考全攻略.{md,html,docx}   同一内容三种形态（13 KB / 84 KB / 45 KB）
+legacy/first-round/index.html  92 KB 的旧版单页（见 D4）
+release-notes-v1.0.0.md</code></pre>
+<p>无根 README。站点导航是 <code>href="xxx.html"</code> 的多页跳转，<strong>不是 SPA</strong>。</p>
+<p><strong>noi-2027-plan（1.2 GB，注入式外壳）</strong></p>
+<pre class="code"><code>index.html                    只做一次 replace 跳转到 app.html（保留 search 与 hash）
+app.html                      外壳：14 个 NAV 项（overview/plan/kb/papers/repo/syllabus/
+                              problems/templates/books/catalog/contests/assess/resources/method）
+views/overview.html           总览（独立页面，被外壳 fetch 注入）
+views/catalog.html            全书目录
+plan.html kb.html papers.html syllabus.html problems.html templates.html
+books.html contests.html assess.html resources.html archive.html method.html
+assets/js/shell.js            路由 + fetch + DOMParser 取 body + 按序执行脚本 + 监听器回收
+assets/js/app.js              14 项 NAV、进度持久化、全站搜索、倒计时、复制
+assets/js/data/{weeks,syllabus,books,templates,contests,book_index}.js
+assets/data/kb/*.js           13 个文件；catalog.js 含 61 篇 / 231,801 字；essays.js 为文集
+assets/data/files/manifest.js 1133 文件 / 807,090,184 B / 363 个目录节点 / 6 类 kind
+files/C|D|E                   1133 个实体（实测），C 310 MB、D 373 MB、E 92 MB
+vendor/                       minisearch / docx-preview+jszip / xlsx / prism（全部本地化）
+papers.html                   2022、2023 可在线作答判分（单选 15 × 2 = 30 分）
+archive.html                  miniSearch 模糊搜索 + PDF/Word/Excel/代码在线预览</code></pre>
+<p>实测：<code>weeks.js</code> 56 周 / 6 阶段；<code>syllabus.js</code> 198 个知识点（1–10 级，j/s/n 三段）；<code>templates.js</code> 56 个模板；<code>books.js</code> 4 组（official / classic / online / local）；<code>files/</code> 与实际 <code>manifest.count</code> 完全相等（1133 = 1133）。</p>
+<p><strong>归档仓库的形态</strong></p>
+<table><thead><tr><th style="text-align:left">仓库</th><th style="text-align:left">形态</th><th style="text-align:left">值得注意的点</th></tr></thead><tbody><tr><td style="text-align:left"><code>codequest-cpp</code></td><td style="text-align:left"><code>index.html</code> → <code>cpp-olympiad-site/</code>（5 页 + <code>old/</code> 旧版 + 24 题练习 + 28 天课程 <code>course-data-ext.js</code>）+ <code>cpp-olympiad-roadmap/</code></td><td style="text-align:left">站点 18 MB、路线图 9.5 MB，<strong>两套各自带一份 <code>_shared/fonts</code></strong>（字体集合不同，非同一份）</td></tr><tr><td style="text-align:left"><code>csp-s-2026-pro</code></td><td style="text-align:left">SPA：<code>index.html</code> 118 行 + <code>js/app.js</code> 4362 行 + <code>js/data/templates.js</code> 1146 行</td><td style="text-align:left">43 个带 id 的模板条目，8 大类</td></tr><tr><td style="text-align:left"><code>csp-s-2026-review</code></td><td style="text-align:left"><strong>单文件</strong> <code>index.html</code> 119 KB（样式、数据、逻辑全内联）</td><td style="text-align:left">已无数据/逻辑分离，不可复用</td></tr><tr><td style="text-align:left"><code>csp-s-second-round</code></td><td style="text-align:left"><code>index.html</code> 19.7 KB + <code>data.js</code>（16 题）+ <code>app.js</code> 42 KB + <code>ai.js</code> + <code>solutions/p01..p16</code></td><td style="text-align:left">判题是 <strong>单通道 Wandbox</strong>，26 s 超时，<code>Map</code> 内存缓存</td></tr><tr><td style="text-align:left"><code>csp-s-first-round</code></td><td style="text-align:left">单页 <code>index.html</code> + <code>papers/</code>（31 MB）</td><td style="text-align:left">第一轮第一代实现</td></tr></tbody></table>
+<h3 id="1-3-文档与数据的-7-处不一致-评审时请先认这些">1.3 文档与数据的 7 处不一致（评审时请先认这些）</h3>
+<table><thead><tr><th style="text-align:left">#</th><th style="text-align:left">声明</th><th style="text-align:left">实测</th><th style="text-align:left">影响</th></tr></thead><tbody><tr><td style="text-align:left">1</td><td style="text-align:left">noi README："知识库 73 篇正文 30.4 万字"</td><td style="text-align:left"><code>catalog.js</code> = <strong>61 篇 / 231,801 字</strong>，另有 <code>essays.js</code> 文集</td><td style="text-align:left">宣传数字偏大，需以 catalog 为准</td></tr><tr><td style="text-align:left">2</td><td style="text-align:left">noi README："13 个板块"</td><td style="text-align:left"><code>App.NAV</code> = <strong>14 项</strong>（多 <code>catalog</code>）</td><td style="text-align:left">文档口径</td></tr><tr><td style="text-align:left">3</td><td style="text-align:left">csp-s-preparation 无根 README</td><td style="text-align:left">只有 <code>release-notes-v1.0.0.md</code></td><td style="text-align:left">新读者无入口</td></tr><tr><td style="text-align:left">4</td><td style="text-align:left">cpp-daily："每日更新" + syllabus 排到 0040+</td><td style="text-align:left">实际 19 期（0001–0019），排期表 0020 起未落地</td><td style="text-align:left">内容供给节奏被高估</td></tr><tr><td style="text-align:left">5</td><td style="text-align:left">csp-s-2026-pro："30+ 模板"</td><td style="text-align:left"><code>templates.js</code> 43 个带 id 条目</td><td style="text-align:left">数字偏保守，无害</td></tr><tr><td style="text-align:left">6</td><td style="text-align:left">noi："资料仓库由 <code>../build/scan_assets.py</code> 等生成"</td><td style="text-align:left"><strong>脚本不在本仓库内</strong></td><td style="text-align:left">清单不可本地复现，<code>manifest.js</code> 成为唯一事实</td></tr><tr><td style="text-align:left">7</td><td style="text-align:left">noi <code>templates.js</code> 文件头注释："48 个竞赛模板"</td><td style="text-align:left">实测 <code>window.TEMPLATES.length = 56</code>（README 也写 56）</td><td style="text-align:left">注释陈旧，以数据为准</td></tr></tbody></table>
+<hr>
+<h2 id="2-全链路总览">2. 全链路总览</h2>
+<pre class="code"><code>┌──────────────────────────────────────────────────────────────────────────────┐
+│ L0 字典层   noi syllabus.js(198) ──map──&gt; round2 syllabus.js(90) ──&gt; 卡片/题/星图 │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ L1 内容层   cpp-daily(19 期 讲义+代码)   noi kb(61 篇)   第一轮 题解/频次/三题型  │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ L2 题库层   round2 75 题(5 测试点/题)   第一轮 30 单选   noi 2022/2023 各 15 单选 │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ L3 组件层   trace ─ runner ─ judge ─ editor ─ render ─ store ─ ui                │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ L4 站点层   roadmap | preparation(13 页) | round2-v5(SPA) | noi(app.html) | 归档 │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ L5 验证层   verify / verify-cpp / verify-render / verify-starmap / check-live     │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ L6 资料层   files/ 1133 件(807 MB, 只增不改)   papers/ 真题 PDF(版权 CCF, 不重构)  │
+└──────────────────────────────────────────────────────────────────────────────┘
+        ▲                                              │
+        └────────── 学习反馈（localStorage 各自持有，不互通）◄──┘</code></pre>
+<p>链路上的一次完整流动（以"出一道新题"为例）：</p>
+<ol><li><code>cpp-daily</code> 先有一期讲义 + 可编译实现（例：0004 并查集，含带权/可回滚/线段树分治）；</li><li>讲义里的算法要点被提炼为 <code>round2/cards-*.js</code> 中 <code>ds.dsu</code> 的知识卡（定义/要点/复杂度/易错/骨架/识别套路）；</li><li>该考点在 <code>round2/syllabus.js</code> 里以 <code>ds.dsu</code> 存在（level 2），并挂在 <code>relations.js</code> 的依赖边上；</li><li>出一题写入 <code>problems-X.js</code>：<code>std</code>（C++，用于真判题）+ <code>algo.ref</code>（JS 追踪版，用于可视化）+ <code>algo.userTemplate</code>（挖空起步）+ 5 个测试点；</li><li><code>node tools/verify.js</code> 校验字段/测试点/追踪一致性；<code>node tools/verify-cpp.js</code> 把 <code>std</code> 丢给 Wandbox 真编译比对；</li><li>浏览器里学生写代码 → <code>judge.js</code> 逐测试点调用 Wandbox/Godbolt → 按点给分 → 写 <code>store</code>；</li><li>做错 → 首页与星图把 <code>ds.dsu</code> 标红为"待巩固"；</li><li><code>node tools/check-live.js</code> 确认线上与本地逐字节一致。</li></ol>
+<hr>
+<h2 id="3-单一事实源-ssot-与仓库边界">3. 单一事实源（SSoT）与仓库边界</h2>
+<h3 id="3-1-ssot-矩阵-决策项">3.1 SSoT 矩阵（决策项）</h3>
+<table><thead><tr><th style="text-align:left">内容类型</th><th style="text-align:left">唯一事实源</th><th style="text-align:left">允许的派生</th><th style="text-align:left">现状问题</th></tr></thead><tbody><tr><td style="text-align:left">C++ 算法讲义 + 可编译实现</td><td style="text-align:left">**<code>cpp-daily</code> 的 <code>NNNN_*.md</code> / <code>.cpp</code>**</td><td style="text-align:left">知识卡要点、题目 <code>std</code> 候选、模板</td><td style="text-align:left">尚未被任何站点引用</td></tr><tr><td style="text-align:left">官方考纲字典</td><td style="text-align:left"><strong><code>noi-2027-plan/assets/js/data/syllabus.js</code>（198 条，依据 NOI 大纲 2025 修订版）</strong></td><td style="text-align:left">星图筛选、计划 <code>kg</code> 字段</td><td style="text-align:left">与 round2 的 90 条无映射</td></tr><tr><td style="text-align:left">第二轮可命题子集</td><td style="text-align:left"><strong><code>round2/js/data/syllabus.js</code>（90 条）</strong></td><td style="text-align:left">星图、掌握度、题目 <code>knowledge</code></td><td style="text-align:left">与 198 条是两套 ID 体系</td></tr><tr><td style="text-align:left">题库（schema + 数据）</td><td style="text-align:left">**<code>round2/js/data/problems-*.js</code>（75 题）**</td><td style="text-align:left">模拟赛组卷、错题本、可视化</td><td style="text-align:left">second-round 的 16 题是前身，已固化存档</td></tr><tr><td style="text-align:left">知识卡</td><td style="text-align:left">**<code>round2/js/data/cards-*.js</code>（90 张）**</td><td style="text-align:left">题目页"知识点卡片"标签</td><td style="text-align:left"><code>related</code> 全空，靠手填失效（D9）</td></tr><tr><td style="text-align:left">依赖关系</td><td style="text-align:left"><strong><code>round2/js/data/relations.js</code>（114 边）</strong></td><td style="text-align:left">星图连线</td><td style="text-align:left">与 noi 的 56 周 <code>kg</code> 无关联</td></tr><tr><td style="text-align:left">判题实现</td><td style="text-align:left"><strong><code>round2/js/core/judge.js</code>（双通道）</strong></td><td style="text-align:left">其它站应同步此文件</td><td style="text-align:left">三份实现手抄（D6）</td></tr><tr><td style="text-align:left">可视化追踪契约</td><td style="text-align:left"><strong><code>round2/docs/CONTENT-SCHEMA.md</code> + <code>js/core/trace.js</code></strong></td><td style="text-align:left">所有题的 <code>algo.ref</code></td><td style="text-align:left">只覆盖第二轮</td></tr><tr><td style="text-align:left">路线图阶段/资源/日历/FAQ</td><td style="text-align:left">**<code>cpp-oi-roadmap/data/*.js</code>**</td><td style="text-align:left">归档副本</td><td style="text-align:left">副本已逐字节一致</td></tr><tr><td style="text-align:left">第一轮真题与题解</td><td style="text-align:left"><strong><code>csp-s-preparation/docs/</code>（13 页 + <code>docs/papers/</code>）</strong></td><td style="text-align:left">根的 <code>papers/</code>（应删）</td><td style="text-align:left">三形态 + 双份 PDF（D2/D3）</td></tr><tr><td style="text-align:left">56 周计划 / 大纲 / 模板 / 书单 / 赛历</td><td style="text-align:left">**<code>noi-2027-plan/assets/js/data/*.js</code>**</td><td style="text-align:left">各页渲染</td><td style="text-align:left"><code>templates</code> 与 pro/round2 模板重复（D8）</td></tr><tr><td style="text-align:left">资料实体与清单</td><td style="text-align:left"><strong><code>noi-2027-plan/files/</code>（实体）+ <code>assets/data/files/manifest.js</code>（清单）</strong></td><td style="text-align:left">预览、搜索、下载</td><td style="text-align:left">生成脚本不在仓库（1.3-6）</td></tr><tr><td style="text-align:left">真题 PDF（版权材料）</td><td style="text-align:left"><strong>各仓库 <code>papers/</code>，按产品线各归其主</strong></td><td style="text-align:left">无</td><td style="text-align:left">跨仓库重复 3 处（D2/D10）</td></tr></tbody></table>
+<p><strong>关键取舍：为什么是"双字典 + 映射"而不是"合并成一套 198 条"</strong></p>
+<ul><li>198 条是<strong>官方大纲原样</strong>，粒度到"知识点"，带 1–10 级与 2025 年增删记录，适合做课程与计划；</li><li>90 条是<strong>第二轮实际可命题集合</strong>，粒度到"能出一道题"，带 8 个 cat 与 level 1–3，且<strong>被 90 张卡、75 道题、114 条依赖边直接引用</strong>；</li><li>强行把 90 条并进 198 条会改动 90 个稳定 ID、90 张卡键、75 道题的 <code>knowledge</code> 数组与星图布局，收益只有"少一套表"，风险是整站引用断裂。</li><li>正确做法：<strong>保留两套 ID，新增一张只增不改的映射表</strong>（<code>round2/js/data/syllabus-map.js</code>，<code>{ 'basic.prefix': ['syl-2-3-1', ...] }</code>），星图/计划页做跨库跳转时查表。这与"考纲 ID 稳定"原则一致。</li></ul>
+<h3 id="3-2-仓库分级与边界规则">3.2 仓库分级与边界规则</h3>
+<table><thead><tr><th style="text-align:left">级别</th><th style="text-align:left">仓库</th><th style="text-align:left">可以改</th><th style="text-align:left">不可以改</th></tr></thead><tbody><tr><td style="text-align:left">主线</td><td style="text-align:left"><code>cpp-oi-roadmap</code>、<code>cpp-daily</code>、<code>csp-s-preparation</code>、<code>csp-s-2026-round2-v5</code>、<code>noi-2027-plan</code></td><td style="text-align:left">页面、数据、脚本、工具</td><td style="text-align:left">—</td></tr><tr><td style="text-align:left">归档</td><td style="text-align:left"><code>codequest-cpp</code>、<code>csp-s-first-round</code>、<code>csp-s-2026-pro</code>、<code>csp-s-2026-review</code>、<code>csp-s-second-round</code></td><td style="text-align:left">只能改 README 顶部归档声明</td><td style="text-align:left"><strong>任何功能、样式、数据</strong></td></tr><tr><td style="text-align:left">存档目录</td><td style="text-align:left"><code>round2/docs/legacy/</code>、<code>preparation/legacy/</code></td><td style="text-align:left">只读</td><td style="text-align:left">任何修改（含"顺手修个 bug"）</td></tr><tr><td style="text-align:left">资料库</td><td style="text-align:left"><code>noi-2027-plan/files/</code></td><td style="text-align:left">只增（新文件追加 + 重新生成 manifest）</td><td style="text-align:left">删除、重命名、改内容</td></tr><tr><td style="text-align:left">版权素材</td><td style="text-align:left">各仓库 <code>papers/*.pdf</code>、<code>files/</code> 内真题</td><td style="text-align:left">只读</td><td style="text-align:left">任何修改、二次分发之外的改动</td></tr></tbody></table>
+<p><strong>执行判据（写进评审 checklist）</strong>：任何 PR 只要触及归档仓库的非 README 文件、<code>docs/legacy/</code>、<code>legacy/</code>、<code>files/</code> 已有文件、<code>papers/</code>，直接拒。</p>
+<h3 id="3-3-站点入口收敛">3.3 站点入口收敛</h3>
+<p>当前 5 个在线站各说各话，无统一导航。建议<strong>不建门户站</strong>（会引入第六个重复实现），只在 5 个站的页脚加同一组 5 条链接（路线图 / 第一轮 / 第二轮 / 一年计划 / 每日一题），链接集中在各站 <code>data</code> 或 <code>app.js</code> 的一个常量里，人工同步。</p>
+<hr>
+<h2 id="4-数据模型与标识规范">4. 数据模型与标识规范</h2>
+<h3 id="4-1-标识体系-现状-目标">4.1 标识体系（现状 + 目标）</h3>
+<table><thead><tr><th style="text-align:left">实体</th><th style="text-align:left">现有 ID 形态</th><th style="text-align:left">示例</th><th style="text-align:left">目标</th></tr></thead><tbody><tr><td style="text-align:left">考点（198）</td><td style="text-align:left">数组下标 + 等级分组</td><td style="text-align:left"><code>points[137]</code></td><td style="text-align:left">保留，渲染时用下标</td></tr><tr><td style="text-align:left">考点（90）</td><td style="text-align:left"><code>域.项</code></td><td style="text-align:left"><code>ds.dsu</code></td><td style="text-align:left"><strong>锁定，不再改</strong></td></tr><tr><td style="text-align:left">题目</td><td style="text-align:left"><code>p</code> + 两位序号</td><td style="text-align:left"><code>p01</code></td><td style="text-align:left">锁定</td></tr><tr><td style="text-align:left">知识卡</td><td style="text-align:left">键 = 考点 ID</td><td style="text-align:left"><code>cards['ds.dsu']</code></td><td style="text-align:left">锁定</td></tr><tr><td style="text-align:left">依赖边</td><td style="text-align:left"><code>[前置, 后续, 说明]</code></td><td style="text-align:left"><code>['basic.prefix','ds.bit', …]</code></td><td style="text-align:left">锁定</td></tr><tr><td style="text-align:left">计划周</td><td style="text-align:left"><code>w</code> + 序号</td><td style="text-align:left"><code>w20</code></td><td style="text-align:left">锁定</td></tr><tr><td style="text-align:left">模板</td><td style="text-align:left"><code>tpl-&lt;中文名&gt;</code>（noi，渲染期派生）/ <code>tpl-&lt;英文slug&gt;</code>（pro）</td><td style="text-align:left"><code>tpl-并查集</code> / <code>tpl-binary</code></td><td style="text-align:left">两套命名并存：noi 用中文名，pro 用英文 slug；统一为 <code>tpl-&lt;英文slug&gt;</code> 更利于 URL 稳定</td></tr><tr><td style="text-align:left">资料文件</td><td style="text-align:left">相对路径</td><td style="text-align:left"><code>files/C/Users/...</code></td><td style="text-align:left">锁定（实体路径即 ID）</td></tr><tr><td style="text-align:left">内容期号</td><td style="text-align:left"><code>NNNN_&lt;slug&gt;</code></td><td style="text-align:left"><code>0004_dsu</code></td><td style="text-align:left">锁定</td></tr></tbody></table>
+<h3 id="4-2-题目对象-以-round2-为准的唯一-schema">4.2 题目对象：以 round2 为准的唯一 schema</h3>
+<p><code>docs/CONTENT-SCHEMA.md</code> 已经是一份可执行的内容契约，字段固定为：</p>
+<pre class="code"><code>{
+  id, no, title, diff(1–6), tier, knowledge[], limits{time,memory},
+  statement, inputFormat, outputFormat,
+  samples[{input,output,explain}],
+  tests[{input,output,score}] × 5,          // 每题恰好 5 点，每组 20 分
+  std{code},                                 // C++17，可 bits/stdc++.h
+  algo{ title, viz{...}, ref, userTemplate, pseudo[], gen },
+  tips[]
+}</code></pre>
+<p>三条硬约束（由 <code>tools/verify.js</code> 强制）：</p>
+<ol><li><code>tests[i].output</code> 必须等于 <code>std.code</code> 在该输入下的真实输出（<code>verify-cpp.js</code> 走 Wandbox 复核）；</li><li><code>algo.ref</code> 在每组测试点上的 <code>T.answer()</code> 必须等于同一输出；</li><li><code>algo.ref</code> 在 <code>viz.input</code> 上必须能在<strong>步数上限内</strong>跑完（可视化要逐帧播放）。</li></ol>
+<p><strong>这是全链路最有价值的资产</strong>——它同时锁住了"判题正确性"和"可视化正确性"，且不依赖任何框架。建议：</p>
+<ul><li>第一轮 30 道单选与 noi 的 15×2 单选不套用此 schema（题型不同），单独定义轻量 <code>choice</code> 模型（<code>{id, y, cat, stem, opts[], ans, k, s, w}</code>，已是 <code>preparation/docs/quiz.html</code> 内的实际字段），只在"考点标注"上与 90/198 对齐；</li><li>归档的 <code>second-round</code> 的 <code>judge[{input,output,score}]</code> 是此 schema 的前身（4–5 点、20/25 分），<strong>不迁移</strong>，只作为历史证据。</li></ul>
+<h3 id="4-3-知识卡">4.3 知识卡</h3>
+<p>现有 90 张，字段 <code>definition / keyPoints / complexity / pitfalls / template / pattern / related</code>。实测 <code>related</code> 90 张全空，说明"手工维护反向索引"这条路走不通。</p>
+<p><strong>改造（低风险，不动数据）</strong>：渲染时用 <code>problems[].knowledge</code> 反查生成"相关题目"，<code>related</code> 字段降级为可选覆盖（留空即自动）。</p>
+<h3 id="4-4-内容单元-cpp-daily">4.4 内容单元（cpp-daily）</h3>
+<p>建议把"期"定义为可被引用的内容单元，且<strong>不改现有文件</strong>，只加一个索引：</p>
+<pre class="code"><code>cpp-daily/
+  0001_fenwick_tree.md/.cpp … 0019_binary_ternary.md/.cpp   （不动）
+  index.js       新增：window.DAILY = [{no:1, slug:'fenwick_tree', level:'S', topics:['ds.bit'], title:'树状数组'}]
+  syllabus.md    已有，作为排期与分级的权威表</code></pre>
+<p>只加字段映射（<code>topics</code> → round2 考点 ID），就能让 cpp-daily 的 19 期讲义出现在第二轮知识卡页的"延伸阅读"里，而无需把内容复制进站点仓库。</p>
+<h3 id="4-5-资料清单-noi">4.5 资料清单（noi）</h3>
+<p><code>manifest.js</code> 是唯一事实：<code>{generated, count, bytes, byKind, tree[]}</code>，实测 <code>count=1133</code>、<code>bytes=807,090,184</code>、<code>tree</code> 363 个节点、<code>byKind = word 122 / pdf 103 / code 591 / text 271 / slide 37 / sheet 9</code>。</p>
+<p>治理规则：</p>
+<ul><li>新增文件 → 追加 → 重算 <code>count/bytes/byKind/tree</code> → 只改这几个数字，<strong>不重排已有 tree 节点顺序</strong>；</li><li>因为生成脚本不在仓库，建议在 <code>tools/</code> 放一个只读校验脚本 <code>verify-manifest.js</code>（遍历 <code>files/</code> 实数文件数/字节数与 manifest 比对），<strong>不做生成</strong>，避免引入第二个事实源。</li></ul>
+<h3 id="4-6-用户数据-localstorage-键空间">4.6 用户数据（localStorage 键空间）</h3>
+<table><thead><tr><th style="text-align:left">站点</th><th style="text-align:left">根键</th><th style="text-align:left">说明</th></tr></thead><tbody><tr><td style="text-align:left">round2-v5</td><td style="text-align:left"><code>csp-s-v5-store</code>（+ 判题缓存 <code>csp-s-v5-judgecache</code>，上限 400 条）</td><td style="text-align:left">用户、提交、错题、模拟赛</td></tr><tr><td style="text-align:left">second-round（归档）</td><td style="text-align:left"><code>csps_subs</code> / <code>csps_know</code> / <code>csps_wrong</code> / <code>csps_fav</code> / <code>csps_discuss_&lt;id&gt;</code> / <code>csps_user</code></td><td style="text-align:left">键名散，无命名空间</td></tr><tr><td style="text-align:left">noi</td><td style="text-align:left"><code>noi2027.progress.v1</code></td><td style="text-align:left">周打卡、考点、笔记</td></tr><tr><td style="text-align:left">codequest</td><td style="text-align:left"><code>practice-Q&lt;id&gt;</code>、<code>practice-Q&lt;id&gt;-correct</code>、<code>codequest-backup</code></td><td style="text-align:left">练习答案</td></tr><tr><td style="text-align:left">preparation</td><td style="text-align:left"><code>theme</code> + 各页自有键</td><td style="text-align:left">无统一前缀</td></tr></tbody></table>
+<p><strong>结论：不合并</strong>。三套站点域不同、语义不同（提交记录 vs 周打卡 vs 单选作答），合并只带来迁移脚本与丢数据风险。规范只要求新站点使用 <code>&lt;站名&gt;.&lt;域&gt;.v&lt;版本&gt;</code> 前缀。</p>
+<hr>
+<h2 id="5-内容生产链路">5. 内容生产链路</h2>
+<pre class="code"><code>WorkBuddy 每日任务
+   └─&gt; cpp-daily/NNNN_slug.md（七段式讲义）+ .cpp（多实现、可编译、对拍记录）
+         └─&gt; 人工/半自动提炼
+               ├─&gt; round2 cards-*.js（考点知识卡：definition/keyPoints/complexity/pitfalls/template/pattern）
+               ├─&gt; round2 problems-*.js（题目 std 可复用讲义中的实现）
+               └─&gt; noi templates.js（56 个模板，标注等级/复杂度/易错点）</code></pre>
+<p>现状与缺口：</p>
+<table><thead><tr><th style="text-align:left">环节</th><th style="text-align:left">现状</th><th style="text-align:left">缺口</th></tr></thead><tbody><tr><td style="text-align:left">生产</td><td style="text-align:left">cpp-daily 自动日更，19 期，md 内含"验证记录"段</td><td style="text-align:left">与站点零连接，内容只在 GitHub 里躺着</td></tr><tr><td style="text-align:left">提炼</td><td style="text-align:left">知识卡/模板/题库由不同批次手工/AI 产出</td><td style="text-align:left">没有从 cpp-daily 到卡片的显式映射字段</td></tr><tr><td style="text-align:left">校验</td><td style="text-align:left">讲义靠"验证记录"自述；题库靠 <code>verify*.js</code></td><td style="text-align:left">讲义代码没有 CI 编译校验（本机无 g++ 时连作者自己都没编译，见 0008 注释）</td></tr><tr><td style="text-align:left">归档</td><td style="text-align:left">无</td><td style="text-align:left">内容过期/被取代时没有下线流程</td></tr></tbody></table>
+<p><strong>建议的最小闭环（不新建系统）</strong>：</p>
+<ol><li>cpp-daily 加 <code>index.js</code>（4.4），声明每期覆盖的考点 ID；</li><li>round2 知识卡渲染时按考点 ID 反查 <code>window.DAILY</code>，展示"延伸讲义 → GitHub 原文"；</li><li>在 <code>verify.js</code> 里加一条：若知识点有对应讲义，检查 <code>index.js</code> 中的期号文件存在（纯路径存在性检查，不引入跨仓库构建）。</li></ol>
+<hr>
+<h2 id="6-知识与题库组织">6. 知识与题库组织</h2>
+<h3 id="6-1-三层结构">6.1 三层结构</h3>
+<pre class="code"><code>198 条（大纲原样，1–10 级）
+  └─ 90 条（第二轮可命题，8 个 cat，level 1–3）
+       ├─ 90 张知识卡（键 = 考点 ID）
+       ├─ 75 道题（knowledge: 1–4 个考点 ID，实际覆盖 83 个考点）
+       └─ 114 条依赖边（前置 → 后续）</code></pre>
+<p>覆盖度实测：<strong>83/90 考点有题</strong>，<strong>90/90 有卡</strong>，剩下 7 个"有卡无题"的考点是自然的下一批出题目标（比"随机再加 25 题"更有依据）。</p>
+<h3 id="6-2-星图-信息架构上最重的一块">6.2 星图（信息架构上最重的一块）</h3>
+<ul><li>90 颗星按 8 个 cat 分布在同心圆环上；</li><li>114 条紫色实线 = 人工依赖边；青色虚线 = 同题共现（前端实时算，不落库）；</li><li>交互：悬停高亮邻居、点击开卡、缩放/拖拽/筛选/搜索；</li><li>布局由 <code>tools/verify-starmap.js</code> 真跑一次 <code>starmap.js</code> 校验：90 颗星都有坐标、最小间距、是否越界、连线端点可解析。</li></ul>
+<p><strong>规范</strong>：星图是"考纲 + 依赖 + 题目共现"三者的唯一可视化入口，任何新增考点/边都必须先过 <code>verify-starmap.js</code>，否则布局会挤。</p>
+<h3 id="6-3-组卷">6.3 组卷</h3>
+<p>模拟赛 4 套 × 4 题（T1–T4）× 100 分 = 400 分，240 分钟。组卷是数据层的组合（不是独立题库），保证"练的就是考的"。</p>
+<hr>
+<h2 id="7-站点呈现与路由-组件规范">7. 站点呈现与路由/组件规范</h2>
+<h3 id="7-1-三种外壳-并存是合理的-不必统一">7.1 三种外壳（并存是合理的，不必统一）</h3>
+<table><thead><tr><th style="text-align:left">类型</th><th style="text-align:left">代表</th><th style="text-align:left">装配方式</th><th style="text-align:left">适用</th></tr></thead><tbody><tr><td style="text-align:left"><strong>A 注入式外壳</strong></td><td style="text-align:left">noi <code>app.html</code> + <code>shell.js</code></td><td style="text-align:left"><code>fetch</code> 目标页 → <code>DOMParser</code> 取 <code>body</code>（剔除 <code>#site-head/#site-foot/script</code>）→ 注入 <code>#view</code> → 按序执行脚本 → 记录并回收 <code>window/document</code> 监听器</td><td style="text-align:left">板块多（14 个）、每板块内容重、要保留独立深链接</td></tr><tr><td style="text-align:left"><strong>B 数据驱动 SPA</strong></td><td style="text-align:left">round2-v5、pro、second-round</td><td style="text-align:left">一次加载全部数据脚本 → <code>location.hash</code> 解析 <code>#/&lt;view&gt;/&lt;arg&gt;</code> → 按视图渲染</td><td style="text-align:left">单一任务型（刷题/判题/星图），状态密集</td></tr><tr><td style="text-align:left"><strong>C 多页静态</strong></td><td style="text-align:left">preparation <code>docs/</code>（13 页）、roadmap（单页锚点）</td><td style="text-align:left">普通 <code>&lt;a href&gt;</code> 跳转</td><td style="text-align:left">内容型阅读，SEO 与打印友好</td></tr></tbody></table>
+<p>共同的硬约束：<strong>相对路径</strong>（GitHub Pages 部署在 <code>/&lt;repo&gt;/</code> 子路径下）、<strong>无 CDN</strong>（noi 的 Prism/docx/xlsx/MiniSearch 全部 vendor 化）、<strong>无构建</strong>（改完直接刷新）。</p>
+<h3 id="7-2-路由约定">7.2 路由约定</h3>
+<table><thead><tr><th style="text-align:left">站点</th><th style="text-align:left">形态</th><th style="text-align:left">约定</th></tr></thead><tbody><tr><td style="text-align:left">round2-v5</td><td style="text-align:left"><code>#/dashboard</code>、<code>#/problems</code>、<code>#/problem/p01</code>、<code>#/knowledge/ds.dsu</code>、<code>#/records</code>、<code>#/mock</code>、<code>#/about</code></td><td style="text-align:left"><code>#/&lt;view&gt;/&lt;id&gt;</code>，<code>id</code> 为域名内唯一键；未知视图回落 dashboard</td></tr><tr><td style="text-align:left">noi</td><td style="text-align:left"><code>#/plan/w20</code>、<code>#/kb/ds-31</code>、<code>#/templates/tpl-并查集</code>、<code>#/repo/&lt;path&gt;</code></td><td style="text-align:left"><code>#/&lt;view&gt;/&lt;anchor&gt;</code>，anchor 可含 <code>/</code>（路径型）</td></tr><tr><td style="text-align:left">preparation / roadmap</td><td style="text-align:left">无 hash 路由</td><td style="text-align:left">页面文件名即路由；锚点用 <code>#section</code></td></tr></tbody></table>
+<p><strong>规范</strong>：<code>#/&lt;view&gt;/&lt;id&gt;</code> 中 <code>id</code> 必须是 <code>[a-z0-9.-]+</code> 或已转义的中文；新增视图必须在 NAV/路由表登记，且未知值必须回落（不能白屏）。</p>
+<h3 id="7-3-组件最小集-跨站复用清单">7.3 组件最小集（跨站复用清单）</h3>
+<table><thead><tr><th style="text-align:left">组件</th><th style="text-align:left">现有最佳实现</th><th style="text-align:left">复用方式</th></tr></thead><tbody><tr><td style="text-align:left">代码编辑器（行号/着色/当前行）</td><td style="text-align:left"><code>round2/js/core/editor.js</code></td><td style="text-align:left">复制文件（零构建无法跨仓库 import）</td></tr><tr><td style="text-align:left">判题面板（逐点结果/得分）</td><td style="text-align:left"><code>round2/js/core/judge.js</code> + <code>views/problem.js</code></td><td style="text-align:left">同上</td></tr><tr><td style="text-align:left">追踪可视化</td><td style="text-align:left"><code>trace.js</code> + <code>render.js</code> + <code>runner.js</code></td><td style="text-align:left">同上</td></tr><tr><td style="text-align:left">顶栏/搜索/登录区</td><td style="text-align:left"><code>round2/js/app.js</code>（<code>renderLoginArea</code>、<code>#topSearch</code>）</td><td style="text-align:left">按站改写</td></tr><tr><td style="text-align:left">知识卡</td><td style="text-align:left"><code>round2/js/app.js</code>（<code>viewKnowledgeCard</code>）</td><td style="text-align:left">按站改写</td></tr><tr><td style="text-align:left">计时条</td><td style="text-align:left"><code>round2</code> 的 <code>#mockbar</code>、preparation 20 分钟倒计时</td><td style="text-align:left">按站改写</td></tr><tr><td style="text-align:left">复制按钮</td><td style="text-align:left">noi <code>app.js</code>（代码复制）、pro（一键复制）</td><td style="text-align:left">按站改写</td></tr></tbody></table>
+<p><strong>跨站复用的唯一可行机制</strong>：因为零构建、跨域、无包管理器，<strong>只能"同源复制 + SHA 校验"</strong>。建议在 <code>tools/</code> 放 <code>verify-shared.js</code>：对 <code>editor.js / judge.js / trace.js / runner.js / render.js</code> 计算 SHA-256，与 <code>docs/SHARED-SHA256</code> 清单比对，不一致即报错。这样"手抄三份"变成"可检测的同步"。</p>
+<hr>
+<h2 id="8-在线评测链路">8. 在线评测链路</h2>
+<h3 id="8-1-为什么必须走外部服务">8.1 为什么必须走外部服务</h3>
+<p>GitHub Pages 只能托管静态文件，<strong>没有后端就无法编译 C++</strong>。因此判题必然是"浏览器 → 公共编译 API → 浏览器比对输出"。这不是妥协，而是零后端约束下的唯一解。</p>
+<h3 id="8-2-主实现-round2-judge-js-302-行">8.2 主实现（round2 <code>judge.js</code>，302 行）</h3>
+<pre class="code"><code>提交代码
+  └─ 对每个测试点（5 个）
+       ├─ 查缓存 hash(code+input) → 命中直接返回
+       ├─ fetch 通道（首选上次成功的通道）
+       │    ├─ Wandbox: POST https://wandbox.org/api/compile.json
+       │    │            {compiler:'gcc-13.2.0', code, stdin}
+       │    └─ Godbolt: POST https://godbolt.org/api/compiler/g133/compile
+       │                 {source, options:{userArguments:'-std=c++17 -O2',
+       │                  executeParameters:{stdin}, filters:{execute:true}}}
+       ├─ classify：编译错 → CE（不切通道）；signal/非零 → RE；
+       │             stderr 含限流/5xx/OCI error → infraFail（切通道重试，最多 4 次）
+       └─ 输出按行去尾空格 + 去尾换行 后与 tests[i].output 比对 → AC / WA
+  └─ 得分 = Σ 通过点分数（与官方"按测试点给分"一致，可拿部分分）</code></pre>
+<p>工程细节（值得保留的经验）：</p>
+<ul><li><strong>并发 3</strong>（<code>CONCURRENCY = 3</code>），避免公共 API 限流；</li><li><strong>双通道</strong>：Piston 公共实例已改白名单（代码注释记录了 2026-02 的变化），故改 Godbolt 兜底；</li><li><strong>CE 不切通道</strong>：编译错误是用户问题，切换只会浪费配额；</li><li><strong>缓存</strong>：<code>localStorage</code> 键 <code>csp-s-v5-judgecache</code>，超过 400 条裁剪最早条目；容量超限静默失败；</li><li><strong>归一化</strong>：<code>\r\n → \n</code>、去行尾空白、去尾换行，避免"看起来一样判 WA"。</li></ul>
+<h3 id="8-3-归档实现-second-round-的差异-说明为什么以-round2-为准">8.3 归档实现（second-round）的差异 —— 说明为什么以 round2 为准</h3>
+<table><thead><tr><th style="text-align:left">维度</th><th style="text-align:left">round2（主线）</th><th style="text-align:left">second-round（归档）</th></tr></thead><tbody><tr><td style="text-align:left">通道</td><td style="text-align:left">Wandbox + Godbolt 双通道</td><td style="text-align:left">仅 Wandbox</td></tr><tr><td style="text-align:left">超时</td><td style="text-align:left">通道级失败 + 切换重试</td><td style="text-align:left"><code>AbortController</code> 26 s 硬超时</td></tr><tr><td style="text-align:left">缓存</td><td style="text-align:left"><code>localStorage</code> 跨会话 400 条</td><td style="text-align:left"><code>Map</code> 内存，刷新即失效</td></tr><tr><td style="text-align:left">测试点</td><td style="text-align:left">固定 5 点 × 20 分</td><td style="text-align:left">4–5 点 × 20/25 分</td></tr><tr><td style="text-align:left">输出归一</td><td style="text-align:left">有</td><td style="text-align:left">有（<code>normOut</code>）</td></tr><tr><td style="text-align:left">失败语义</td><td style="text-align:left"><code>infraFail</code> 与 <code>CE/RE/WA</code> 分离</td><td style="text-align:left">统一 <code>ERR/TLE</code></td></tr></tbody></table>
+<h3 id="8-4-可视化与判题的分工-这条最容易做错">8.4 可视化与判题的分工（这条最容易做错）</h3>
+<ul><li><strong>判题</strong>用完整测试点，跑在 Wandbox（真实 g++ 13.2.0）；</li><li><strong>可视化</strong>用小规模输入，跑在浏览器内的 JS 追踪版（<code>algo.ref</code>），<strong>与 C++ 无关</strong>；</li><li>两者的桥是 <code>CONTENT-SCHEMA.md</code> 的硬约束：同一输入下 <code>algo.ref</code> 的 <code>T.answer()</code> 必须等于 <code>std</code> 的输出。</li></ul>
+<p>因此：<strong>离线环境下判题失效，但可视化、知识卡、题库浏览仍然可用</strong>。这是有意的降级设计，不是缺陷。</p>
+<h3 id="8-5-风险与对策">8.5 风险与对策</h3>
+<table><thead><tr><th style="text-align:left">风险</th><th style="text-align:left">现状证据</th><th style="text-align:left">对策</th></tr></thead><tbody><tr><td style="text-align:left">Wandbox 限流 / 容量不足</td><td style="text-align:left">代码里已处理 429/5xx + <code>OCI runtime error</code> 等签名</td><td style="text-align:left">双通道 + 缓存 + 并发 3</td></tr><tr><td style="text-align:left">Godbolt 编译器 id <code>g133</code> 下线</td><td style="text-align:left">注释已写明"可换 g1xx 其它 id"</td><td style="text-align:left">把 id 收敛为一个常量，集中改</td></tr><tr><td style="text-align:left">公共 API 政策变更（Piston 先例）</td><td style="text-align:left">代码注释记录了 2026-02 白名单化</td><td style="text-align:left">判题器必须保持"通道可插拔"，禁止把 endpoint 写死在业务代码里（现状已符合：<code>store.settings.judgeEndpoint</code> 可覆盖）</td></tr><tr><td style="text-align:left">离线不可用</td><td style="text-align:left">—</td><td style="text-align:left">页面显式提示"评测需联网"，并保证非评测功能可用</td></tr></tbody></table>
+<hr>
+<h2 id="9-构建与发布">9. 构建与发布</h2>
+<h3 id="9-1-零构建直出">9.1 零构建直出</h3>
+<table><thead><tr><th style="text-align:left">项</th><th style="text-align:left">做法</th><th style="text-align:left">证据</th></tr></thead><tbody><tr><td style="text-align:left">构建</td><td style="text-align:left"><strong>无</strong>。源码即产物</td><td style="text-align:left">各仓库无 <code>package.json</code>/<code>vite</code>/<code>webpack</code></td></tr><tr><td style="text-align:left">部署</td><td style="text-align:left">GitHub Pages，<code>main</code> 分支 <code>/ (root)</code></td><td style="text-align:left">各 README 的部署章节</td></tr><tr><td style="text-align:left">Jekyll</td><td style="text-align:left">关闭：<code>.nojekyll</code></td><td style="text-align:left">round2、pro、noi 根目录均有</td></tr><tr><td style="text-align:left">子路径</td><td style="text-align:left">全部相对路径</td><td style="text-align:left"><code>href="css/theme.css"</code>、<code>src="js/data/..."</code></td></tr><tr><td style="text-align:left">缓存击穿</td><td style="text-align:left">手工指纹 <code>?v=16</code>（round2 <code>index.html</code> 全量带同一版本号）</td><td style="text-align:left">改样式/脚本必须整体递增</td></tr><tr><td style="text-align:left">本地预览</td><td style="text-align:left"><code>node server.mjs [port]</code>（roadmap，默认 8090）、<code>codequest/cpp-olympiad-site/server.js</code></td><td style="text-align:left">零依赖 Node ≥ 18</td></tr><tr><td style="text-align:left">推送辅助</td><td style="text-align:left"><code>round2/tools/push-to-github.ps1</code></td><td style="text-align:left">Windows 手工脚本，不在链路关键路径</td></tr></tbody></table>
+<p><strong>指纹风险</strong>：<code>?v=</code> 是人工维护的，漏改会导致学生拿到旧 JS（这类问题在静态站上最难排查）。建议最少成本的做法：把版本号提到 <code>index.html</code> 的单一常量（现已是全站同一个 <code>v=16</code>），并在 <code>check-live.js</code> 里比对线上 <code>v</code> 与本地 <code>v</code>——目前该脚本已经在抓 <code>v=(\d+)</code>，只差一条断言。</p>
+<h3 id="9-2-发布验证">9.2 发布验证</h3>
+<table><thead><tr><th style="text-align:left">脚本</th><th style="text-align:left">做什么</th><th style="text-align:left">依赖</th></tr></thead><tbody><tr><td style="text-align:left"><code>tools/verify.js</code></td><td style="text-align:left">加载全部数据 + 追踪引擎，逐题检查字段完整性、<code>knowledge</code> 合法性、测试点与分数、<strong><code>algo.ref</code> 在每组测试点上的输出</strong>、<code>viz</code> 字段存在性、<code>userTemplate/gen</code> 语法</td><td style="text-align:left">Node（<code>vm</code>），离线</td></tr><tr><td style="text-align:left"><code>tools/verify-cpp.js</code></td><td style="text-align:left">把每题 <code>std.code</code> 真编译运行，与 <code>tests[i].output</code> 逐字节比对；结果缓存 <code>tools/.cppverify.json</code>；有 <code>--only p01,p02</code>、<code>--force</code>、<code>--first</code></td><td style="text-align:left">Node + <strong>外网</strong>（Wandbox）</td></tr><tr><td style="text-align:left"><code>tools/verify-render.js</code></td><td style="text-align:left">渲染层自检</td><td style="text-align:left">Node</td></tr><tr><td style="text-align:left"><code>tools/verify-starmap.js</code></td><td style="text-align:left">真跑 <code>starmap.js</code>，检查 90 星坐标/最小间距/越界/连线端点</td><td style="text-align:left">Node + 伪 localStorage</td></tr><tr><td style="text-align:left"><code>tools/check-live.js</code></td><td style="text-align:left">拉线上 <code>index.html</code> 与本地比长度、取 <code>v</code>、检查关键资源可达</td><td style="text-align:left">Node + 外网</td></tr><tr><td style="text-align:left"><code>solutions/validate.py</code> + <code>gen_problems.py</code>（second-round，归档）</td><td style="text-align:left">用<strong>独立编写的期望输出</strong>交叉验证参考程序</td><td style="text-align:left">Python 3（历史资产）</td></tr></tbody></table>
+<p>这是全链路里<strong>唯一真正的质量门</strong>，也是这套体系最值得保留的部分：它把"内容正确性"变成了可执行断言。</p>
+<hr>
+<h2 id="10-验收标准-建议固化为-release-gate">10. 验收标准（建议固化为 release gate）</h2>
+<h3 id="10-1-第二轮-每次内容变更必跑">10.1 第二轮（每次内容变更必跑）</h3>
+<pre class="code"><code>cd csp-s-2026-round2-v5
+node tools/verify.js            # 必须 0 失败：75 题 × 5 点 = 375 个断言 + 字段/schema
+node tools/verify-cpp.js        # 必须全绿：375 个测试点的真实编译比对
+node tools/verify-starmap.js    # 90 星有坐标、无重叠、无越界、连线可解析
+node tools/verify-render.js
+node tools/check-live.js        # 线上与本地一致（长度 + v 号 + 资源 200）</code></pre>
+<p>通过判据：</p>
+<ul><li>题目数 = 75，每题 <code>tests.length === 5</code>，分数和 = 100；</li><li>被引用考点 ⊆ 90，且被引用数 ≥ 83（不得回退）；</li><li>知识卡数 = 90，键全部命中 <code>syllabus</code>；</li><li>依赖边 ≥ 114，端点全部可解析。</li></ul>
+<h3 id="10-2-第一轮-preparation">10.2 第一轮（preparation）</h3>
+<ul><li><code>docs/</code> 13 页全部可打开、无死链（<code>papers.html</code> 引用的 10 个 <code>docs/papers/*</code> 全部存在）；</li><li><code>quiz.html</code> 题数 = 30（2024/2025，T0 12 / T1 11 / T2 7），交卷折算 30 分制正确；</li><li><code>freq.html</code> 频次表合计 = 75 题；</li><li>站点不得引用根 <code>papers/</code>（去重前置条件已满足）。</li></ul>
+<h3 id="10-3-一年计划-noi">10.3 一年计划（noi）</h3>
+<ul><li><code>App.NAV</code> 14 项，每项 <code>f</code> 指向的文件存在（<code>app.html</code> 外壳 fetch 不 404）；</li><li><code>WEEKS.length === 56</code>、<code>PHASES.length === 6</code>、<code>SYLLABUS.points.length === 198</code>、<code>TEMPLATES.length === 56</code>；</li><li><code>FILE_MANIFEST.count</code> 与 <code>files/</code> 实数一致（1133），<code>bytes</code> 一致（807,090,184）；</li><li>路由深链接可用：<code>#/plan/w20</code>、<code>#/kb/&lt;id&gt;</code>、<code>#/repo/&lt;path&gt;</code> 刷新后直达。</li></ul>
+<h3 id="10-4-全局">10.4 全局</h3>
+<ul><li>所有归档仓库 <code>git log</code> 无功能性提交；</li><li><code>docs/legacy/</code>、<code>legacy/</code>、<code>papers/</code>、<code>files/</code> 无改动；</li><li>新增页面无 CDN 引用（<code>grep -r "https://cdn\|unpkg\|jsdelivr"</code> 为空）。</li></ul>
+<hr>
+<h2 id="11-归档与资料治理">11. 归档与资料治理</h2>
+<h3 id="11-1-四层隔离-现状已成立-需明确规则">11.1 四层隔离（现状已成立，需明确规则）</h3>
+<table><thead><tr><th style="text-align:left">隔离层</th><th style="text-align:left">位置</th><th style="text-align:left">内容</th><th style="text-align:left">规则</th></tr></thead><tbody><tr><td style="text-align:left">仓库级</td><td style="text-align:left">5 个归档仓库</td><td style="text-align:left">第一代/第二代实现</td><td style="text-align:left">只保留 Pages 可访问，不改功能；README 顶部保留归档声明</td></tr><tr><td style="text-align:left">目录级</td><td style="text-align:left"><code>round2/docs/legacy/{csp-s-2026-pro, csp-s-2026-review, csp-s-second-round}</code></td><td style="text-align:left">三份被取代的 UI</td><td style="text-align:left">只读；不进任何构建/校验脚本的输入</td></tr><tr><td style="text-align:left">目录级</td><td style="text-align:left"><code>preparation/legacy/first-round/index.html</code></td><td style="text-align:left">第一轮第一代单页</td><td style="text-align:left">只读；不出现在导航</td></tr><tr><td style="text-align:left">素材级</td><td style="text-align:left">各仓库 <code>papers/</code>、<code>noi-2027-plan/files/</code> 内 PDF</td><td style="text-align:left">真题（版权 CCF）</td><td style="text-align:left">不重构、不改格式、不二次加工</td></tr></tbody></table>
+<h3 id="11-2-资料库-noi-2027-plan-files-治理">11.2 资料库（<code>noi-2027-plan/files/</code>）治理</h3>
+<ul><li><strong>只增不改</strong>：新增即追加文件 + 重算 manifest 的 4 个汇总字段；</li><li><strong>不重排</strong>：<code>tree[]</code> 是目录浏览的稳定依据，重排会导致已分享的 <code>#/repo/&lt;path&gt;</code> 失效；</li><li><strong>不进代码评审</strong>：1133 个文件、807 MB 不参与 diff 评审，只审 manifest 数字；</li><li><strong>体积警戒</strong>：<code>byKind.slide</code> 为 37 个文件 / 515 MB（占总量 64%），其中单个 pptx 就可能顶到 GitHub 单文件限制。建议规则：<strong>新增 &gt; 50 MB 的单文件不入库</strong>，改为外链 + 清单条目（<code>manifest</code> 增加 <code>external: true</code>），否则仓库会撞上 Pages 的 1 GB 软上限（当前实体 807 MB，已接近）。</li><li><strong>版权</strong>：<code>files/</code> 内的真题 PDF 与 <code>papers/</code> 同类，只做"站内预览 + 下载"，不做内容改造。</li></ul>
+<h3 id="11-3-归档下线判据">11.3 归档下线判据</h3>
+<p>当满足以下全部条件时，归档仓库可以只保留 README（甚至私有化）：</p>
+<ol><li>主线站已完整覆盖其功能（逐个页面比对通过）；</li><li>外部无链接引用（Pages 访问日志为空，或已公告迁移）；</li><li>其 <code>papers/</code> 已在主线有等价存档（md5 一致）。</li></ol>
+<p>现状：功能覆盖已成立（README 均声明"内容已收编"），缺的是第 2 条的访问数据。</p>
+<hr>
+<h2 id="12-重复实现的合并去重方案-决策项">12. 重复实现的合并去重方案（决策项）</h2>
+<blockquote>每一条都有实测证据。按"能否立刻做"排序。</blockquote>
+<h3 id="d1-codequest-cpp-与-cpp-oi-roadmap-codequest-是逐字节副本">D1 <code>codequest-cpp</code> 与 <code>cpp-oi-roadmap/codequest/</code> 是逐字节副本</h3>
+<ul><li><strong>证据</strong>：<code>diff -rq codequest-cpp/cpp-olympiad-site cpp-oi-roadmap/codequest/cpp-olympiad-site</code> 与 <code>.../cpp-olympiad-roadmap</code> 均<strong>无输出</strong>（完全一致）；README 也声明"逐字节一致，仅少 LICENSE/README"。</li><li><strong>动作</strong>：<code>codequest-cpp</code> 保持归档，<strong>不再有任何同步动作</strong>；主线 <code>cpp-oi-roadmap/codequest/</code> 为唯一实现。</li><li><strong>取舍</strong>：两份 37 MB 继续占空间，但删归档仓库风险大于收益（Pages 外链、GitHub star、历史）。<strong>不删</strong>。</li></ul>
+<h3 id="d2-csp-s-preparation-的真题-pdf-存在两份-约-18-mb-冗余">D2 <code>csp-s-preparation</code> 的真题 PDF 存在两份（约 18 MB 冗余）</h3>
+<ul><li><strong>证据</strong>：<code>papers/CSP-S_2021_...pdf</code> 与 <code>docs/papers/CSP-S_2021_...pdf</code> md5 相同（<code>4c4ca534…</code>）；<code>docs/papers.html</code> 只引用 <code>papers/...</code>（相对 <code>docs/</code>）；<strong>根 <code>papers/</code> 无任何页面引用</strong>（<code>grep -rl "\.\./papers" docs/*.html</code> 为空）。</li><li><strong>动作</strong>：删除根 <code>papers/</code>，保留 <code>docs/papers/</code> 作为唯一实体。</li><li><strong>风险</strong>：低（唯一可能的外部深链接是旧 README/issue，可加一行说明）。</li><li><strong>收益</strong>：-18 MB，且消除"改了一份忘了另一份"的隐患。</li></ul>
+<h3 id="d3-csp-s-preparation-同一份文档三形态-docs-内再一份-md">D3 <code>csp-s-preparation</code> 同一份文档三形态 + <code>docs/</code> 内再一份 md</h3>
+<ul><li><strong>证据</strong>：<code>CSP-S第一轮备考全攻略.md</code>（13 KB）与 <code>docs/CSP-S第一轮备考全攻略.md</code> md5 相同（<code>ca060db2…</code>）；同名 <code>.html</code>（84 KB）、<code>.docx</code>（45 KB）为派生产物。</li><li><strong>动作</strong>：md 为源，html/docx 为产物 → 产物移出发布目录（如 <code>build/</code>，可 gitignore）或干脆不再入库；<code>docs/</code> 内那份 md 保留（它是站内页面）。</li><li><strong>取舍</strong>：docx 是"可打印"交付物，用户可能需要 → 保留 docx，删除重复 md 与 html。</li></ul>
+<h3 id="d4-第一轮三代实现并存">D4 第一轮三代实现并存</h3>
+<ul><li><strong>证据</strong>：<code>csp-s-first-round/index.html</code>（单页，31 MB 含 papers）→ <code>preparation/legacy/first-round/index.html</code>（92 KB）→ <code>preparation/docs/</code>（13 页，现行）。</li><li><strong>动作</strong>：只读存档，不动；<code>legacy/</code> 与归档仓库都不出现在任何导航。</li><li><strong>规范</strong>：新增第一轮内容<strong>只进 <code>docs/</code></strong>，禁止再落到 <code>legacy/</code> 或归档仓库。</li></ul>
+<h3 id="d5-第二轮四套-ui-主-三份-legacy">D5 第二轮四套 UI（主 + 三份 legacy）</h3>
+<ul><li><strong>证据</strong>：主线 <code>round2-v5</code>；<code>docs/legacy/csp-s-2026-pro</code>（43 模板）、<code>csp-s-2026-review</code>（单文件 119 KB）、<code>csp-s-second-round</code>（16 题）。三者功能已被主线覆盖（模板→知识卡 <code>template</code> 字段、考点作战→星图+卡、16 题→75 题）。</li><li><strong>动作</strong>：保持只读。<strong>唯一例外</strong>：<code>pro</code> 的 43 个模板中若有主线卡未覆盖的优质骨架，应"提炼进 <code>cards-*.js</code>"，而不是复制文件。</li><li><strong>取舍</strong>：legacy 目录共 <strong>692 KB</strong>（约占仓库 2.5 MB 的 27%），代价极低；价值是"历史可追溯"。</li></ul>
+<h3 id="d6-判题器两套实现-真正的技术债">D6 判题器两套实现（真正的技术债）</h3>
+<ul><li><strong>证据</strong>：<code>round2/js/core/judge.js</code>（双通道 + 缓存 + infraFail）、<code>docs/legacy/csp-s-second-round/app.js</code>（<code>execWandbox</code> 单通道 + 26 s 超时）是同一件事的两次手写；<code>pro</code> 则完全没有评测。</li><li><strong>动作</strong>：</li></ul>
+<ol><li>以 <code>round2/js/core/judge.js</code> 为唯一源；</li><li>新增 <code>round2/tools/verify-shared.js</code>，对共享内核（<code>judge.js/trace.js/runner.js/editor.js/render.js</code>）算 SHA-256 并与清单比对；</li><li>任何站想用判题，复制文件 + 登记 SHA，禁止"参考着重写"。</li></ol>
+<ul><li><strong>取舍</strong>：零构建下无法做真正的包共享，SHA 清单是成本最低的"弱一致性"方案。</li></ul>
+<h3 id="d7-考纲四套口径-90-198-58-43">D7 考纲四套口径（90 / 198 / 58 / 43）</h3>
+<ul><li><strong>证据</strong>：round2 90 条（<code>域.项</code>）、noi 198 条（1–10 级）、second-round 58 个中文自评考点（归档）、pro 43 个模板分类。</li><li><strong>动作</strong>：新增 <code>round2/js/data/syllabus-map.js</code>（90 → 198 的只增映射），星图/计划页跨库跳转时查表；<strong>不合并、不改 ID</strong>（理由见 3.1）。</li><li><strong>收益</strong>：一年计划里"本周知识点"可以直接跳到第二轮对应题目与卡片，打通 L4 与 L5。</li></ul>
+<h3 id="d8-模板四套-75-题内-std-pro-43-noi-56-cpp-daily-19-期">D8 模板四套（75 题内 <code>std</code> / pro 43 / noi 56 / cpp-daily 19 期）</h3>
+<ul><li><strong>证据</strong>：round2 每题自带 <code>std.code</code> 与 <code>userTemplate</code>；noi <code>templates.js</code> 56 个（带等级/复杂度/易错点）；pro 43 个；cpp-daily 19 篇讲义内嵌完整实现。</li><li><strong>动作</strong>：</li><li><strong>模板库唯一源 = noi <code>templates.js</code>（56）</strong>，因为它有等级/复杂度/易错点三要素；</li><li>pro 43 个中不在 56 内的，按"是否值得进考场"筛选后并入 56（一次性的内容合并，不是代码复制）；</li><li>cpp-daily 的代码<strong>不进模板库</strong>，作为"可编译验证的深入阅读"被引用（4.4 的 <code>index.js</code>）；</li><li>题目 <code>std</code> 只服务于判题，不参与模板检索。</li><li><strong>收益</strong>：从"四个地方找模板"变成"一个地方找，三处引用"。</li></ul>
+<h3 id="d9-知识卡-related-字段-100-为空-无效维护成本">D9 知识卡 <code>related</code> 字段 100% 为空（无效维护成本）</h3>
+<ul><li><strong>证据</strong>：遍历 90 张卡，<code>related</code> 非空数 = <strong>0</strong>；而题目侧 <code>knowledge</code> 覆盖 83 个考点，足够反查。</li><li><strong>动作</strong>：渲染时由 <code>problems[].knowledge</code> 反查生成"相关题目"；<code>related</code> 保留为可选覆盖（留空即自动）。</li><li><strong>收益</strong>：去掉一个人工永远填不完的字段，且<strong>不会出现"题改了、卡没改"的不一致</strong>。</li></ul>
+<h3 id="d10-静态资源重复-字体-第三方库">D10 静态资源重复（字体/第三方库）</h3>
+<ul><li><strong>证据</strong>：<code>codequest-cpp</code> 内 <code>cpp-olympiad-site/_shared/fonts</code>（18 MB 站点内）与 <code>cpp-olympiad-roadmap/_shared/fonts</code>（9.5 MB）是<strong>两套不同字体集合</strong>（md5 无交集示例：<code>GeistMono-*</code> vs <code>ArsenalSC-*</code>）；<code>old/_shared/js</code> 还各存一份 echarts/mermaid。</li><li><strong>动作</strong>：<strong>不合并字体</strong>（两站设计语言不同，合并会破坏视觉）；只做一件事：确认 <code>codequest/</code> 副本内不再产生第二份（现状已是单份）。</li><li><strong>取舍</strong>：37 MB 的体积换两个站的独立视觉，可接受；但<strong>禁止</strong>再把 <code>codequest/</code> 复制到第三个仓库。</li></ul>
+<h3 id="汇总-去重预期收益">汇总：去重预期收益</h3>
+<table><thead><tr><th style="text-align:left">项</th><th style="text-align:right">可回收</th><th style="text-align:left">风险</th></tr></thead><tbody><tr><td style="text-align:left">D2 根 <code>papers/</code></td><td style="text-align:right">约 18 MB</td><td style="text-align:left">低</td></tr><tr><td style="text-align:left">D3 重复 md/html</td><td style="text-align:right">&lt; 0.1 MB</td><td style="text-align:left">低</td></tr><tr><td style="text-align:left">D6 SHA 校验（不回收空间，回收一致性）</td><td style="text-align:right">—</td><td style="text-align:left">低</td></tr><tr><td style="text-align:left">D7 映射表（新增 ~2 KB）</td><td style="text-align:right">—</td><td style="text-align:left">低</td></tr><tr><td style="text-align:left">D9 反查（删除手工字段维护）</td><td style="text-align:right">—</td><td style="text-align:left">低</td></tr><tr><td style="text-align:left">D10 字体</td><td style="text-align:right">0（不合并）</td><td style="text-align:left">—</td></tr></tbody></table>
+<p><strong>合计回收约 18 MB，更重要的是消除 4 类"改一处忘一处"</strong>：PDF 双份、三形态、判题器三份、模板四套。</p>
+<hr>
+<h2 id="13-迁移路线-按依赖顺序-每阶段可独立验收">13. 迁移路线（按依赖顺序，每阶段可独立验收）</h2>
+<h3 id="p0-标注与冻结-不改代码">P0 标注与冻结（不改代码）</h3>
+<ol><li>5 个归档仓库 README 顶部统一归档声明（现状基本齐备，<code>csp-s-preparation</code> 缺根 README，补一个只写"当前主线入口"的短 README）；</li><li>主线仓库 README 增加"唯一入口"段落，指向 SSoT（第 3.1 表）；</li><li>把本文件第 1.3 节的 7 处数字不一致就地改正（只改文案，不改数据）。</li></ol>
+<p><strong>验收</strong>：所有 README 的声明都能被实测复现。</p>
+<h3 id="p1-去重-低风险-可立即做">P1 去重（低风险，可立即做）</h3>
+<ol><li>删除 <code>csp-s-preparation/papers/</code>（D2）；</li><li>删除 <code>csp-s-preparation/CSP-S第一轮备考全攻略.html</code> 与 <code>docs/CSP-S第一轮备考全攻略.md</code> 中的重复者（D3，保留根 md + docx）；</li><li>跑 10.2 的链接检查，确认 13 页无死链。</li></ol>
+<p><strong>验收</strong>：<code>docs/papers/</code> 10 个文件全部可达；仓库体积下降约 18 MB；无页面 404。</p>
+<h3 id="p2-字典打通-新增-不动存量">P2 字典打通（新增，不动存量）</h3>
+<ol><li>新增 <code>round2/js/data/syllabus-map.js</code>（90 → 198，只增映射，允许部分 90 条映射到多条 198 条）；</li><li>在 <code>verify.js</code> 加断言：90 条全部有映射，且映射目标 ⊆ 198；</li><li>星图侧边栏 / 知识卡底部增加"在一年计划中的位置"深链（<code>noi app.html#/plan/w&lt;N&gt;</code>）。</li></ol>
+<p><strong>验收</strong>：<code>verify.js</code> 全绿；任意考点可双向跳转；未改动任何既有 ID。</p>
+<h3 id="p3-共享内核同步-技术债">P3 共享内核同步（技术债）</h3>
+<ol><li>新增 <code>round2/docs/SHARED-SHA256</code> 与 <code>tools/verify-shared.js</code>；</li><li>把 <code>judge.js</code> 的双通道实现作为唯一源；</li><li>归档站若将来需要修判题（只修线上故障，不加功能），走"复制 + 更新 SHA"流程。</li></ol>
+<p><strong>验收</strong>：<code>verify-shared.js</code> 报告一致；判题失败时可只改一处。</p>
+<h3 id="p4-内容回流-让-cpp-daily-接入链路">P4 内容回流（让 cpp-daily 接入链路）</h3>
+<ol><li>新增 <code>cpp-daily/index.js</code>（19 期 → 考点 ID）；</li><li>round2 知识卡渲染"延伸讲义"区块（外链 GitHub 原文，不复制内容）；</li><li>选题下一批：优先补齐 7 个"有卡无题"的考点。</li></ol>
+<p><strong>验收</strong>：知识卡页能看到对应讲义链接；题库覆盖从 83/90 提升（目标 ≥ 88/90）。</p>
+<h3 id="p5-发布验收扩展">P5 发布验收扩展</h3>
+<ol><li><code>check-live.js</code> 增加"线上 <code>v</code> 号 = 本地 <code>v</code> 号"断言；</li><li>为 preparation 与 noi 各补一个同构的 <code>check-live</code> 轻量版（只查入口 200 + 关键数据文件长度）；</li><li>把 10.1–10.3 的门禁写成一份 <code>docs/RELEASE-CHECKLIST.md</code>。</li></ol>
+<p><strong>验收</strong>：五个脚本可在本地一条命令串起来跑完；任一失败即视为不可发布。</p>
+<h3 id="明确不做的事">明确不做的事</h3>
+<table><thead><tr><th style="text-align:left">事项</th><th style="text-align:left">理由</th></tr></thead><tbody><tr><td style="text-align:left">建统一门户/第六个站</td><td style="text-align:left">引入新的重复实现，与去重目标相反</td></tr><tr><td style="text-align:left">把 5 个站合并成一个仓库</td><td style="text-align:left">1.2 GB 资料库会拖垮其它站的 clone 与 Pages 构建</td></tr><tr><td style="text-align:left">引入框架/打包器</td><td style="text-align:left">违背零构建约束，收益与迁移成本不成比例</td></tr><tr><td style="text-align:left">合并 localStorage</td><td style="text-align:left">域与语义不同，迁移只会丢数据</td></tr><tr><td style="text-align:left">重构归档仓库</td><td style="text-align:left">违反"归档不改功能"边界</td></tr><tr><td style="text-align:left">改 <code>files/</code> 内已有文件</td><td style="text-align:left">违反"只增不改"</td></tr></tbody></table>
+<hr>
+<h2 id="14-风险与取舍">14. 风险与取舍</h2>
+<table><thead><tr><th style="text-align:left">风险</th><th style="text-align:left">影响</th><th style="text-align:left">现有缓解</th><th style="text-align:left">建议</th></tr></thead><tbody><tr><td style="text-align:left">公共评测服务不稳定/政策变更</td><td style="text-align:left">判题不可用</td><td style="text-align:left">双通道 + 缓存 + 并发 3；Piston 先例已在代码注释中记录</td><td style="text-align:left">保持通道可插拔；页面上显式说明"需联网"</td></tr><tr><td style="text-align:left"><code>noi</code> 仓库接近 Pages 体积上限（实体 807 MB）</td><td style="text-align:left">部署/克隆变慢，未来可能被限制</td><td style="text-align:left">无</td><td style="text-align:left">新增 &gt; 50 MB 单文件不入库；<code>slide</code> 类（515 MB / 37 件）优先外链</td></tr><tr><td style="text-align:left">手工 <code>?v=</code> 指纹漏改</td><td style="text-align:left">学生拿到旧 JS，最难排查</td><td style="text-align:left"><code>check-live.js</code> 已抓 <code>v</code> 但未断言</td><td style="text-align:left">P5 补断言</td></tr><tr><td style="text-align:left">判题器三份实现漂移</td><td style="text-align:left">同一份代码在不同站结果不同</td><td style="text-align:left">无</td><td style="text-align:left">P3 SHA 校验</td></tr><tr><td style="text-align:left">考纲两套 ID 无映射</td><td style="text-align:left">计划与题库割裂</td><td style="text-align:left">无</td><td style="text-align:left">P2 映射表</td></tr><tr><td style="text-align:left">文档数字漂移（1.3 节 7 处）</td><td style="text-align:left">读者不信任文档</td><td style="text-align:left">无</td><td style="text-align:left">P0 就地改正 + 以后数字必须由脚本产出</td></tr><tr><td style="text-align:left">内容自动日更但无人校验编译</td><td style="text-align:left">讲义代码可能编不过（0008 注释已自述"本机无编译器未编译"）</td><td style="text-align:left">讲义内"验证记录"自述</td><td style="text-align:left">在 CI 或本地加一条 <code>g++ -fsyntax-only</code> 批量检查（不引入构建）</td></tr><tr><td style="text-align:left">归档仓库被"顺手改"</td><td style="text-align:left">主线与归档分叉</td><td style="text-align:left">README 声明</td><td style="text-align:left">3.2 的 PR 判据 + 评审 checklist</td></tr></tbody></table>
+<p><strong>核心取舍一句话</strong>：<strong>接受"物理副本"存在，用"可检测的一致性"（SHA/脚本断言）替代"逻辑上的单一仓库"</strong>。在零构建、无后端、无包管理器的约束下，这是唯一成本可控的路径。</p>
+<hr>
+<h2 id="15-附录">15. 附录</h2>
+<h3 id="15-1-实测数据总表">15.1 实测数据总表</h3>
+<table><thead><tr><th style="text-align:left">仓库</th><th style="text-align:left">页面/视图</th><th style="text-align:left">题目</th><th style="text-align:left">考点/知识</th><th style="text-align:left">其它</th></tr></thead><tbody><tr><td style="text-align:left">round2-v5</td><td style="text-align:left">7 视图（dashboard/problems/problem/knowledge/records/mock/about）</td><td style="text-align:left">75（5 点/题，375 点）</td><td style="text-align:left">90 考点 + 90 卡 + 114 边</td><td style="text-align:left">4 套模拟赛</td></tr><tr><td style="text-align:left">preparation</td><td style="text-align:left">13 页</td><td style="text-align:left">30 单选（2024/2025）+ 75 题频次</td><td style="text-align:left">三大题型拆解</td><td style="text-align:left">9 份 PDF + 1 md</td></tr><tr><td style="text-align:left">noi</td><td style="text-align:left">14 NAV + 2 views + 12 独立页</td><td style="text-align:left">2022/2023 各 15 单选</td><td style="text-align:left">198 大纲 + 61 篇 KB</td><td style="text-align:left">56 周 / 56 模板 / 1133 文件</td></tr><tr><td style="text-align:left">second-round（归档）</td><td style="text-align:left">单文件 SPA</td><td style="text-align:left">16（4–5 点）</td><td style="text-align:left">58 自评</td><td style="text-align:left">3 套模拟赛</td></tr><tr><td style="text-align:left">pro（归档）</td><td style="text-align:left">SPA</td><td style="text-align:left">—</td><td style="text-align:left">43 模板 / 8 类</td><td style="text-align:left">—</td></tr><tr><td style="text-align:left">review（归档）</td><td style="text-align:left">单文件</td><td style="text-align:left">—</td><td style="text-align:left">—</td><td style="text-align:left">119 KB 内联</td></tr><tr><td style="text-align:left">first-round（归档）</td><td style="text-align:left">单页</td><td style="text-align:left">30 单选</td><td style="text-align:left">75 题频次</td><td style="text-align:left">9 份 PDF + 1 md</td></tr><tr><td style="text-align:left">codequest-cpp（归档）</td><td style="text-align:left">5 页 + old + roadmap</td><td style="text-align:left">24 题练习</td><td style="text-align:left">28 天课程</td><td style="text-align:left">两套字体</td></tr><tr><td style="text-align:left">cpp-oi-roadmap</td><td style="text-align:left">单页锚点</td><td style="text-align:left">—</td><td style="text-align:left">4 阶段</td><td style="text-align:left">资源/日历/FAQ</td></tr><tr><td style="text-align:left">cpp-daily</td><td style="text-align:left">无站点</td><td style="text-align:left">—</td><td style="text-align:left">19 期讲义</td><td style="text-align:left">19 个可编译 .cpp</td></tr></tbody></table>
+<h3 id="15-2-关键文件索引-按链路顺序">15.2 关键文件索引（按链路顺序）</h3>
+<table><thead><tr><th style="text-align:left">环节</th><th style="text-align:left">文件</th></tr></thead><tbody><tr><td style="text-align:left">内容生产</td><td style="text-align:left"><code>cpp-daily/0001_fenwick_tree.md</code>、<code>cpp-daily/syllabus.md</code></td></tr><tr><td style="text-align:left">内容契约</td><td style="text-align:left"><code>csp-s-2026-round2-v5/docs/CONTENT-SCHEMA.md</code></td></tr><tr><td style="text-align:left">字典</td><td style="text-align:left"><code>noi-2027-plan/assets/js/data/syllabus.js</code>、<code>round2/js/data/syllabus.js</code>、<code>relations.js</code></td></tr><tr><td style="text-align:left">题库</td><td style="text-align:left"><code>round2/js/data/problems-A..J.js</code></td></tr><tr><td style="text-align:left">知识卡</td><td style="text-align:left"><code>round2/js/data/cards-A..C.js</code></td></tr><tr><td style="text-align:left">追踪/渲染</td><td style="text-align:left"><code>round2/js/core/trace.js</code>、<code>render.js</code>、<code>runner.js</code>、<code>editor.js</code></td></tr><tr><td style="text-align:left">判题</td><td style="text-align:left"><code>round2/js/core/judge.js</code></td></tr><tr><td style="text-align:left">存储</td><td style="text-align:left"><code>round2/js/core/store.js</code>（<code>csp-s-v5-store</code>）、<code>noi/assets/js/app.js</code>（<code>noi2027.progress.v1</code>）</td></tr><tr><td style="text-align:left">外壳路由</td><td style="text-align:left"><code>round2/js/app.js</code>、<code>noi/assets/js/shell.js</code>、<code>noi/assets/js/app.js</code>（含 NAV）</td></tr><tr><td style="text-align:left">课程/路线</td><td style="text-align:left"><code>cpp-oi-roadmap/data/stages.js</code>、<code>codequest/cpp-olympiad-site/assets/course-data-ext.js</code></td></tr><tr><td style="text-align:left">第一轮题库</td><td style="text-align:left"><code>csp-s-preparation/docs/quiz.html</code>（<code>var Q = [...]</code>）</td></tr><tr><td style="text-align:left">资料清单</td><td style="text-align:left"><code>noi-2027-plan/assets/data/files/manifest.js</code></td></tr><tr><td style="text-align:left">校验</td><td style="text-align:left"><code>round2/tools/{verify,verify-cpp,verify-render,verify-starmap,check-live}.js</code></td></tr><tr><td style="text-align:left">归档</td><td style="text-align:left"><code>round2/docs/legacy/*</code>、<code>preparation/legacy/first-round/index.html</code></td></tr></tbody></table>
+<h3 id="15-3-本次评审建议的决策清单">15.3 本次评审建议的决策清单</h3>
+<table><thead><tr><th style="text-align:left">#</th><th style="text-align:left">决策</th><th style="text-align:left">建议</th></tr></thead><tbody><tr><td style="text-align:left">1</td><td style="text-align:left">是否保留 90 / 198 双字典</td><td style="text-align:left"><strong>保留</strong>，新增映射表</td></tr><tr><td style="text-align:left">2</td><td style="text-align:left">是否以 round2 题目 schema 为准</td><td style="text-align:left"><strong>是</strong>，作为唯一题库 schema</td></tr><tr><td style="text-align:left">3</td><td style="text-align:left">是否删除 <code>preparation/papers/</code></td><td style="text-align:left"><strong>删</strong>（-18 MB，无引用）</td></tr><tr><td style="text-align:left">4</td><td style="text-align:left">是否合并 5 个站</td><td style="text-align:left"><strong>不合并</strong></td></tr><tr><td style="text-align:left">5</td><td style="text-align:left">是否给 <code>files/</code> 设单文件上限</td><td style="text-align:left"><strong>设 50 MB，超出改外链</strong></td></tr><tr><td style="text-align:left">6</td><td style="text-align:left">判题器是否收敛为一份</td><td style="text-align:left"><strong>是</strong>，SHA 清单守护</td></tr><tr><td style="text-align:left">7</td><td style="text-align:left">归档仓库是否下线</td><td style="text-align:left"><strong>暂不</strong>，等访问数据</td></tr><tr><td style="text-align:left">8</td><td style="text-align:left">是否新建门户站</td><td style="text-align:left"><strong>不新建</strong></td></tr></tbody></table>
+</main></body></html>
